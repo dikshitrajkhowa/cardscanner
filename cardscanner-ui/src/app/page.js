@@ -9,7 +9,6 @@ export default function CardScannerApp() {
   const [inputMode, setInputMode] = useState("idle"); 
   const [rawImage, setRawImage] = useState(null); 
   const [uploadedImage, setUploadedImage] = useState(null); 
-  const [cameraActive, setCameraActive] = useState(false);
   const [statusMsg, setStatusMsg] = useState("Ready to scan");
   const [statusColor, setStatusColor] = useState("var(--accent-green)");
   const [showResults, setShowResults] = useState(false);
@@ -23,13 +22,14 @@ export default function CardScannerApp() {
   const [showIosTooltip, setShowIosTooltip] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateStatus, setUpdateStatus] = useState(""); 
+  
   const deferredPromptRef = useRef(null);
   const waitingWorkerRef = useRef(null);
-
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
   const resultsRef = useRef(null);
+  
+  // Two distinct refs: one for the gallery, one for the native camera
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const cropperRef = useRef(null);
 
   useEffect(() => {
@@ -121,61 +121,11 @@ export default function CardScannerApp() {
     }
   };
 
-  const startCamera = async () => {
-    try {
-      setRawImage(null);
-      setUploadedImage(null);
-      setInputMode("camera");
-      setShowResults(false);
-      setStatusMsg("Accessing camera...");
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        setCameraActive(true);
-        setStatusMsg("Align card in the box and tap 📸");
-      }
-    } catch (err) {
-      setStatusMsg("Camera access denied.");
-      setInputMode("idle");
-    }
-  };
-
-  const stopCameraStream = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      videoRef.current.srcObject.getTracks().forEach(track => track.stop());
-      videoRef.current.srcObject = null;
-    }
-    setCameraActive(false);
-  };
-
-  const takePicture = () => {
-    setStatusMsg("Analyzing image... Please wait.");
-    setStatusColor("var(--accent-green)");
-    setShowResults(false);
-    setIsLoading(true);
-    
-    if (videoRef.current) {
-        videoRef.current.style.opacity = "0.3";
-        setTimeout(() => { if (videoRef.current) videoRef.current.style.opacity = "1"; }, 150);
-        videoRef.current.pause(); 
-    }
-    
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    
-    runOCRAndExtract(canvas.toDataURL("image/png")); 
-  };
-
-  const handleFileUpload = (e) => {
+  // --- NEW: Universal File Handler (Works for Gallery AND Native Camera) ---
+  const handleImageInput = (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    stopCameraStream();
+    
     const reader = new FileReader();
     reader.onload = (event) => {
       setRawImage(event.target.result);
@@ -188,7 +138,6 @@ export default function CardScannerApp() {
     e.target.value = ""; 
   };
 
-  // RESTORED: Rotate function
   const handleRotateRight = () => {
     if (cropperRef.current?.cropper) {
       cropperRef.current.cropper.rotate(90);
@@ -198,15 +147,14 @@ export default function CardScannerApp() {
   const confirmCrop = () => {
     const croppedCanvas = cropperRef.current?.cropper.getCroppedCanvas({ maxWidth: 1500, maxHeight: 1500 });
     if (croppedCanvas) {
+      // Compress to high-quality JPEG to keep payload small but crisp!
       setUploadedImage(croppedCanvas.toDataURL("image/jpeg", 0.9));
       setInputMode("uploaded");
       setStatusMsg("Image ready. Tap 'Process Image'.");
     }
   };
 
-  // RESTORED: Cancel Action (resets UI gracefully without a hard reload)
   const cancelAction = () => {
-    stopCameraStream();
     setRawImage(null);
     setUploadedImage(null);
     setInputMode("idle");
@@ -259,7 +207,6 @@ export default function CardScannerApp() {
       setStatusMsg("Scan failed. Please try again.");
       setStatusColor("#ef4444");
       setIsLoading(false);
-      if (videoRef.current) videoRef.current.play(); 
     }
   };
 
@@ -336,21 +283,10 @@ export default function CardScannerApp() {
             <img src={uploadedImage} alt="Card" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           )}
           
-          <video ref={videoRef} playsInline autoPlay muted style={{ display: cameraActive ? "block" : "none" }}></video>
-          <canvas ref={canvasRef} style={{ display: "none" }}></canvas>
-          
-          {inputMode === "camera" && (
-            <div className="scan-overlay">
-              <div className="target-box">
-                <button className="overlay-capture-btn" onClick={takePicture}>📸</button>
-              </div>
-            </div>
-          )}
-          
           {inputMode === "idle" && (
             <div className="scan-overlay">
               <div className="target-box">
-                <p className="overlay-text">Tap "Start Camera" or "Upload" below</p>
+                <p className="overlay-text">Tap "Scan" to open camera or "Upload" below</p>
               </div>
             </div>
           )}
@@ -378,7 +314,12 @@ export default function CardScannerApp() {
                 <label>PHONE NUMBERS</label>
                 {formData.phones.map((p, i) => (
                     <div key={`p-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', width: '100%' }}>
-                      <input type="tel" value={p} onChange={(e) => handleArrayChange('phones', i, e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+                      <input 
+                        type="tel" 
+                        value={p} 
+                        onChange={(e) => handleArrayChange('phones', i, e.target.value)} 
+                        style={{ width: '100%', flex: '1 1 auto' }} 
+                      />
                       {formData.phones.length > 1 && (
                         <button className="text-btn" onClick={() => removeArrayField('phones', i)} style={{ color: '#ef4444', padding: '0 8px', fontSize: '18px', fontWeight: 'bold' }}>✕</button>
                       )}
@@ -391,7 +332,12 @@ export default function CardScannerApp() {
                 <label>EMAIL ADDRESSES</label>
                 {formData.emails.map((e, i) => (
                     <div key={`e-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', width: '100%' }}>
-                      <input type="email" value={e} onChange={(e) => handleArrayChange('emails', i, e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+                      <input 
+                        type="email" 
+                        value={e} 
+                        onChange={(e) => handleArrayChange('emails', i, e.target.value)} 
+                        style={{ width: '100%', flex: '1 1 auto' }} 
+                      />
                       {formData.emails.length > 1 && (
                         <button className="text-btn" onClick={() => removeArrayField('emails', i)} style={{ color: '#ef4444', padding: '0 8px', fontSize: '18px', fontWeight: 'bold' }}>✕</button>
                       )}
@@ -408,14 +354,18 @@ export default function CardScannerApp() {
           {inputMode === "idle" && (
             <>
               <div className="btn-row">
-                <button className="primary-btn" onClick={startCamera}>Start Camera</button>
+                <button className="primary-btn" onClick={() => cameraInputRef.current?.click()}>Scan</button>
                 <button className="primary-btn secondary-style" onClick={() => fileInputRef.current?.click()}>Upload</button>
               </div>
-              <input type="file" ref={fileInputRef} hidden accept="image/*" onChange={handleFileUpload} />
+              
+              {/* THE MAGIC: capture="environment" forces the native camera to open directly! */}
+              <input type="file" ref={cameraInputRef} hidden accept="image/*" capture="environment" onChange={handleImageInput} />
+              
+              {/* Standard file picker for the gallery */}
+              <input type="file" ref={fileInputRef} hidden accept="image/*" onChange={handleImageInput} />
             </>
           )}
 
-          {/* RESTORED: Cropping UI with Rotate Button */}
           {inputMode === "cropping" && (
             <>
                <div className="crop-controls">
@@ -423,7 +373,7 @@ export default function CardScannerApp() {
                     ↻ Rotate
                  </button>
                  <button className="primary-btn" style={{ margin: 0 }} onClick={confirmCrop}>
-                    Confirm Crop
+                    Crop
                  </button>
                </div>
                <button className="text-btn" onClick={cancelAction}>Cancel</button>
@@ -435,10 +385,6 @@ export default function CardScannerApp() {
               <button className="primary-btn" onClick={() => runOCRAndExtract(uploadedImage)}>Process Image</button>
               <button className="text-btn" onClick={cancelAction}>Cancel</button>
             </>
-          )}
-
-          {inputMode === "camera" && !showResults && (
-             <button className="text-btn" onClick={cancelAction}>Cancel Camera</button>
           )}
           
           {showResults && (
@@ -467,7 +413,7 @@ export default function CardScannerApp() {
       )}
 
       <footer className="app-version">
-        <div>v1.2.1</div>
+        <div>v1.3.0 </div>
         <button className="text-btn" onClick={manualCheckForUpdate} disabled={updateStatus === "Checking..."} style={{ fontSize: '12px', marginTop: '4px', padding: '4px 8px' }}>
           {updateStatus || "Check for updates"}
         </button>
