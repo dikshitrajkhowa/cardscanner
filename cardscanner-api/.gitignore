@@ -1,0 +1,26 @@
+# Byte-compiled / Python artifacts
+__pycache__/
+*.py[cod]
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env/
+
+# IDEs and Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Logs and databases
+*.log
+db.sqlite3
